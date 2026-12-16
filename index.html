@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title></title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}
+body{background:#000}
+#scene{position:fixed;inset:0;width:100%;height:100%;display:block}
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="Анимация букета из частиц"></canvas>
+<script>
+(() => {
+ const canvas=document.getElementById('scene'), ctx=canvas.getContext('2d');
+ const source=new Image(); source.src='bouquet.png';
+ let W=0,H=0,dpr=1,particles=[],raf=0,startTime=0;
+ const rand=(a,b)=>a+Math.random()*(b-a);
+ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+ function resize(){
+   dpr=Math.min(window.devicePixelRatio||1,2);
+   W=innerWidth; H=innerHeight;
+   canvas.width=Math.round(W*dpr); canvas.height=Math.round(H*dpr);
+   canvas.style.width=W+'px'; canvas.style.height=H+'px';
+   ctx.setTransform(dpr,0,0,dpr,0,0);
+   if(source.complete&&source.naturalWidth) build();
+ }
+ function build(){
+   const off=document.createElement('canvas'), o=off.getContext('2d');
+   // Slightly larger bouquet while retaining safe margins on narrow phones.
+   const maxW=Math.min(W*.94,760), maxH=H*.80;
+   const scale=Math.min(maxW/source.width,maxH/source.height);
+   const dw=source.width*scale, dh=source.height*scale;
+   off.width=Math.max(1,Math.round(dw)); off.height=Math.max(1,Math.round(dh));
+   o.drawImage(source,0,0,off.width,off.height);
+   const data=o.getImageData(0,0,off.width,off.height).data;
+   particles=[];
+   const step=Math.max(2,Math.round(Math.min(W,H)/245));
+   const ox=(W-off.width)/2, oy=(H-off.height)/2;
+   for(let y=0;y<off.height;y+=step){
+     for(let x=0;x<off.width;x+=step){
+       const i=(y*off.width+x)*4, a=data[i+3];
+       if(a>24){
+         const r=data[i],g=data[i+1],b=data[i+2];
+         const angle=rand(0,Math.PI*2), distance=rand(Math.min(W,H)*.35,Math.min(W,H)*.9);
+         particles.push({
+           tx:ox+x,ty:oy+y,
+           x:W/2+Math.cos(angle)*distance,
+           y:H/2+Math.sin(angle)*distance,
+           r:rand(.75,1.65),
+           color:`${r},${g},${b}`,
+           alpha:a/255,
+           delay:rand(0,1)
+         });
+       }
+     }
+   }
+   startTime=performance.now();
+ }
+ function frame(now){
+   ctx.clearRect(0,0,W,H);
+   // Keep the screen completely dark briefly, then let the bouquet assemble.
+   const elapsed=(now-startTime)/1000;
+   const assemble=clamp((elapsed-1.0)/3.8,0,1);
+   const ease=1-Math.pow(1-assemble,3);
+   for(const p of particles){
+     const local=clamp((elapsed-1.0-p.delay*.85)/3.8,0,1);
+     const e=1-Math.pow(1-local,3);
+     const sway=(1-e)*3;
+     const tx=p.tx+Math.sin(elapsed*1.4+p.ty*.012)*sway;
+     const ty=p.ty+Math.cos(elapsed*1.2+p.tx*.01)*sway;
+     const follow=.025+e*.105;
+     p.x+=(tx-p.x)*follow;
+     p.y+=(ty-p.y)*follow;
+
+     const shimmer=.88+Math.sin(elapsed*2.1+p.tx*.025+p.ty*.02)*.09;
+     const glow=0.35+e*.35; // medium, soft glow
+     ctx.save();
+     ctx.globalAlpha=p.alpha*shimmer;
+     ctx.shadowBlur=glow*10;
+     ctx.shadowColor=`rgba(255,245,220,${glow*.55})`;
+     ctx.fillStyle=`rgba(${p.color},1)`;
+     ctx.beginPath();
+     ctx.arc(p.x,p.y,p.r*(.85+e*.18),0,Math.PI*2);
+     ctx.fill();
+     ctx.restore();
+   }
+
+   // Soft floating sparkles around the bouquet during assembly and after.
+   const sparkleAlpha=clamp((elapsed-.8)/1.5,0,1)*.5;
+   for(let i=0;i<34;i++){
+     const phase=elapsed*.22+i*2.399;
+     const x=(i*83+Math.sin(phase)*19+W)%W;
+     const y=(i*137-elapsed*11+H*4)%(H);
+     const pulse=.45+.45*Math.sin(elapsed*2+i);
+     ctx.save();
+     ctx.globalAlpha=sparkleAlpha*pulse;
+     ctx.fillStyle='rgba(255,244,220,.9)';
+     ctx.shadowBlur=7; ctx.shadowColor='rgba(255,235,190,.5)';
+     ctx.beginPath();ctx.arc(x,y,.65,0,Math.PI*2);ctx.fill();
+     ctx.restore();
+   }
+   raf=requestAnimationFrame(frame);
+ }
+ source.onload=()=>{resize();if(!raf)raf=requestAnimationFrame(frame)};
+ window.addEventListener('resize',resize,{passive:true});
+ if(source.complete&&source.naturalWidth){resize();raf=requestAnimationFrame(frame)}
+})();
+</script>
+</body>
+</html>
